@@ -53,6 +53,9 @@ class Settings:
     messenger_to: str = ""                # the ONE chat that gets captchas / OTP prompts / results ("" = no messenger)
     bale_token: str = ""
     bale_image_as: str = "file"           # file | photo: how the captcha image is sent in Bale
+    http_messenger_url: str = ""
+    http_messenger_key: str = ""
+    http_messenger_to: str = ""           # optional override for http channel when running alongside another messenger
     remote_otp_url: str = ""              # the SMS inbox (sms_inbox.py): URL of its internal listener
     remote_otp_key: str = ""
     # only for the local-only channels (web / file); the server does not use them
@@ -110,6 +113,9 @@ def load(root: Path, require_card: bool = True) -> Settings:
         messenger_to=env("MESSENGER_TO", ""),
         bale_token=env("BALE_TOKEN", ""),
         bale_image_as=env("BALE_IMAGE_AS", "file").strip().lower(),
+        http_messenger_url=env("HTTP_MESSENGER_URL", ""),
+        http_messenger_key=env("HTTP_MESSENGER_KEY", ""),
+        http_messenger_to=env("HTTP_MESSENGER_TO", ""),
         remote_otp_url=env("REMOTE_OTP_URL", ""),
         remote_otp_key=env("REMOTE_OTP_KEY", ""),
         otp_host=env("INBOX_HOST", "127.0.0.1"),

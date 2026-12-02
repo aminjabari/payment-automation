@@ -1,6 +1,6 @@
 """Build the captcha / OTP / notifier services from the settings.
 
-  CAPTCHA_CHANNELS=messenger       (messenger | <messenger name, e.g. bale> | web | manual)
+  CAPTCHA_CHANNELS=messenger       (messenger | <messenger name, e.g. bale, http> | web | manual)
   OTP_CHANNELS=remote              (remote | messenger | <messenger name> | web | file | manual)   several = first valid, fresh answer wins
   MESSENGER=bale                   which messenger `messenger` means, and who gets the result message
   MESSENGER_TO=<chat>              the ONE chat used for captchas, OTP prompts and results
@@ -14,6 +14,7 @@ from typing import List, Optional
 
 from .bale import BaleMessenger
 from .base import CaptchaService, Notifier, OtpService
+from .http_messenger import HttpMessenger
 from .messenger import Messenger, MessengerCaptcha, MessengerNotifier, MessengerOtp
 from .remote_otp import RemoteOtp
 
@@ -22,8 +23,18 @@ def _bale(cfg, to: str) -> Messenger:
     return BaleMessenger(to, cfg.bale_token, getattr(cfg, "bale_image_as", "file"))
 
 
+def _http(cfg, to: str) -> Messenger:
+    if not cfg.http_messenger_url:
+        raise SystemExit("HTTP messenger needs HTTP_MESSENGER_URL in the settings")
+    target = getattr(cfg, "http_messenger_to", "").strip() or to
+    return HttpMessenger(target, cfg.http_messenger_url, getattr(cfg, "http_messenger_key", ""))
+
+
 # messenger name -> factory(cfg, chat). A new messenger = one class + one line here.
-MESSENGERS = {"bale": _bale}
+MESSENGERS = {
+    "bale": _bale,
+    "http": _http,
+}
 
 
 @dataclass
@@ -58,14 +69,20 @@ def build_services(cfg, messengers=None) -> Services:
     chat = cfg.messenger_to
     made = {}
 
+    def target_for(name: str) -> str:
+        if name == "http":
+            return getattr(cfg, "http_messenger_to", "").strip() or chat
+        return chat
+
     def messenger_for(channel_name: str, kind: str) -> Messenger:
         name = default_name if channel_name == "messenger" else channel_name
         if name not in registry:
             raise SystemExit(f"unknown messenger {name!r} (known: {', '.join(registry)})")
-        if not chat:
+        dest = target_for(name)
+        if not dest:
             raise SystemExit(f"{kind} channel {channel_name!r} needs MESSENGER_TO in the settings")
         if name not in made:
-            made[name] = registry[name](cfg, chat)
+            made[name] = registry[name](cfg, dest)
         return made[name]
 
     def is_messenger(n: str) -> bool:
@@ -103,5 +120,5 @@ def build_services(cfg, messengers=None) -> Services:
             raise SystemExit(f"unknown OTP_CHANNELS entry: {n!r} (remote, messenger, {', '.join(registry)}, web, file, manual)")
     if not captcha or not otp:
         raise SystemExit("CAPTCHA_CHANNELS and OTP_CHANNELS must each list at least one channel")
-    notifier = MessengerNotifier(messenger_for("messenger", "result")) if chat and default_name in registry else Notifier()
+    notifier = MessengerNotifier(messenger_for("messenger", "result")) if target_for(default_name) and default_name in registry else Notifier()
     return Services(CaptchaService(captcha), OtpService(otp), notifier, web)
