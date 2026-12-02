@@ -1,0 +1,9 @@
+.env
+ledger.jsonl
+shots/
+otp.txt
+mock/sms_outbox.txt
+__pycache__/
+payments-*.csv
+tests/tmp/
+*.pyc

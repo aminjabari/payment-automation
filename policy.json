@@ -1,0 +1,8 @@
+{
+  "max_amount_per_payment": 1500000,
+  "max_count_per_day": 12,
+  "payees": [
+    {"match": "payment.rmto.ir"},
+    {"match": "استعلام مدرک تحصیلی آموزش و پرورش"}
+  ]
+}
