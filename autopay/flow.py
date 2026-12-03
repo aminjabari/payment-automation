@@ -11,7 +11,7 @@ from playwright.sync_api import Page, TimeoutError as PWTimeout
 
 from . import policy
 from .channels import Services
-from .channels.base import DIGITS_FA
+from .channels.base import DIGITS_FA, UNREADABLE
 from .config import Settings
 from .ledger import Ledger
 from .profiles import Profile
@@ -34,6 +34,24 @@ def _is_captcha_refusal(text: str) -> bool:
     """True when the bank's refusal is about the captcha (the only refusal worth a fresh captcha)."""
     low = text.lower()
     return any(w in low for w in CAPTCHA_WORDS)
+
+
+def _new_captcha_image(page: Page, gw, wait_s: float = 6.0) -> None:
+    """Ask the bank page for a different captcha image (its refresh control) and wait until the image changes.
+    Best effort: without a refresh control, or if it fails, the caller simply sends the page's current image again."""
+    if not gw.captcha_refresh or not gw.captcha_img:
+        return
+    try:
+        img = page.locator(gw.captcha_img).first
+        before = img.get_attribute("src")
+        page.locator(gw.captcha_refresh).first.click(timeout=5_000)
+        deadline = time.time() + wait_s
+        while time.time() < deadline:
+            if img.get_attribute("src") != before:
+                break
+            time.sleep(0.3)
+    except Exception:
+        pass
 
 
 def _captcha_on_page(page: Page, gw) -> bool:
@@ -151,6 +169,12 @@ def run_payment(page: Page, p: dict, profile: Profile, cfg: Settings, services: 
                 png = page.locator(gw.captcha_img).first.screenshot()
                 log(f"captcha sent to you (attempt {attempt}/{tries}); waiting up to {cfg.captcha_timeout}s")
                 cap = services.captcha.solve(pid, png, summary, cfg.captcha_timeout)
+                if cap == UNREADABLE:   # the person replied without a number: they cannot read this image
+                    if attempt >= tries:
+                        return Outcome("ABORTED", "the captcha was reported unreadable on every attempt")
+                    log(f"captcha reported unreadable (attempt {attempt}/{tries}); getting a new captcha")
+                    _new_captcha_image(page, gw)
+                    continue
                 if not cap:
                     return Outcome("ABORTED", "no captcha answer in time")
                 step[0] = "typing the captcha answer"

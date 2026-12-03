@@ -287,6 +287,67 @@ def main():
             check("new captcha accepted", svc.solve("z", b"png", "", 5) == "22222")
         finally:
             web.stop()
+
+        print("9. a reply with no number ('I cannot read it') gets a NEW captcha, in the real flow against the mock bank")
+        import dataclasses
+        from playwright.sync_api import sync_playwright
+        from autopay.channels import Services
+        from autopay.channels.base import UNREADABLE, Notifier
+        from autopay.config import load
+        from autopay.flow import run_payment
+        from autopay.ledger import Ledger
+        from autopay.profiles import PROFILES
+        os.environ.update(PROFILE="mock", SITE_URL="http://127.0.0.1:5055/", LEDGER=str(TMP / "l9.jsonl"), SHOTS_DIR=str(TMP / "shots"), **FAKE)
+        cfg9 = load(ROOT)
+        (TMP / "l9.jsonl").unlink(missing_ok=True)
+
+        def pending_order(dest):   # the order of THIS payment (orders of earlier tests may still be PENDING)
+            orders = json.loads(http("http://127.0.0.1:5055/__orders"))
+            return [o for o in orders.values() if o["status"] == "PENDING" and o["dest_card"] == dest][-1]
+
+        class StubCaptcha:
+            def __init__(self, unreadable_first, dest):
+                self.calls, self.unreadable_first, self.dest = 0, unreadable_first, dest
+
+            def solve(self, pid, png, summary, timeout):
+                self.calls += 1
+                if self.calls <= self.unreadable_first:
+                    return UNREADABLE
+                return pending_order(self.dest)["captcha"]
+
+        class StubOtp:
+            def wait(self, pid, trigger, timeout, summary=""):
+                import re
+                n0 = sms_count()
+                trigger()
+                for _ in range(40):
+                    if sms_count() > n0:
+                        break
+                    time.sleep(0.25)
+                last = (ROOT / "mock" / "sms_outbox.txt").read_text(encoding="utf-8").splitlines()[-1]
+                return re.search(r"\d{5,8}", last.split("	")[-1]).group(0)
+
+        def run9(captcha, cfg, pid, dest):
+            with sync_playwright() as pw:
+                try:
+                    b = pw.chromium.launch(channel="msedge", headless=True)
+                except Exception:
+                    b = pw.chromium.launch(headless=True)
+                page = b.new_page()
+                out = run_payment(page, {"id": pid, "name": "S", "dest_card": dest, "amount": "10000"},
+                                  PROFILES["mock"], cfg, Services(captcha, StubOtp(), Notifier()), Ledger(cfg.ledger_path), None, lambda m: None)
+                b.close()
+                return out
+
+        cap_ok = StubCaptcha(1, "6037990000000070")
+        out = run9(cap_ok, cfg9, "70", "6037990000000070")
+        check("first reply unreadable -> a second captcha was requested and the payment completed", out.state == "PAID" and cap_ok.calls == 2, f"{out.state} {out.detail} calls={cap_ok.calls}")
+        cap_bad = StubCaptcha(99, "6037990000000071")
+        out = run9(cap_bad, dataclasses.replace(cfg9, captcha_tries=2), "71", "6037990000000071")
+        check("unreadable on every attempt -> ABORTED after exactly 2 captchas, nothing submitted",
+              out.state == "ABORTED" and "unreadable" in out.detail and cap_bad.calls == 2, f"{out.state} {out.detail} calls={cap_bad.calls}")
+        rows = [json.loads(l) for l in (TMP / "l9.jsonl").read_text(encoding="utf-8").splitlines()] if (TMP / "l9.jsonl").exists() else []
+        check("the unreadable run wrote no STARTED/PAID row", not [r for r in rows if r["id"] == "71"])
     finally:
         phone.stop = True
         for m in mocks:

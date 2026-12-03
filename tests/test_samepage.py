@@ -69,6 +69,17 @@ def main():
         k, txt = run(page, "", timeout=2)
         check("nothing happens -> timeout (UNKNOWN path)", k is None, f"{k} {txt}")
 
+        # ---- a person cannot read the captcha: the page's refresh control gives a different image
+        from autopay.flow import _new_captcha_image
+        page.set_content('<html><body><img id="captcha" src="data:,A"><img id="referesh-img" src="data:,r" '
+                         'onclick="setTimeout(() => { document.getElementById(\'captcha\').src = \'data:,B\'; }, 400)"></body></html>')
+        check("the captcha selectors of the real bank profile are set (refresh control #referesh-img)", GW.captcha_img == "#captcha" and GW.captcha_refresh == "#referesh-img")
+        _new_captcha_image(page, GW)
+        check("refresh control clicked: the captcha image changed", page.get_attribute("#captcha", "src") == "data:,B")
+        page.set_content('<html><body><img id="captcha" src="data:,A"></body></html>')
+        _new_captcha_image(page, GW, wait_s=1)
+        check("no refresh control on the page: nothing breaks, the same image stays", page.get_attribute("#captcha", "src") == "data:,A")
+
         # ---- payee rule success_on_return: the bank hands the browser back to the payee's own site
         import tempfile
         from types import SimpleNamespace

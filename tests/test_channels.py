@@ -80,6 +80,72 @@ check("all channels broken -> None quickly", (lambda t: CaptchaService([FakeCap(
                                               and time.time() - t < 1)(time.time()))
 check("garbage answer ignored", CaptchaService([FakeCap("g", "abc")]).solve("p", b"x", "", 1) is None)
 
+print("Non-numeric reply = 'send another captcha' (person's chat only)")
+from autopay.channels.base import UNREADABLE  # noqa: E402
+from autopay.channels.messenger import Messenger, MessengerCaptcha  # noqa: E402
+
+
+class SkipCap(FakeCap):
+    allow_skip = True
+
+
+check("allow_skip channel + non-numeric answer -> UNREADABLE (immediately, not a timeout)",
+      (lambda t: CaptchaService([SkipCap("s", "نمیشه خوند")]).solve("p", b"x", "", 5) == UNREADABLE
+       and time.time() - t < 2)(time.time()))
+check("allow_skip channel + a numeric answer is still the answer", CaptchaService([SkipCap("s", "کد ۴۸۲۶۱")]).solve("p", b"x", "", 3) == "48261")
+check("a channel without allow_skip ignores a non-numeric answer (waits, then None)",
+      CaptchaService([FakeCap("n", "نمیشه خوند")]).solve("p", b"x", "", 1) is None)
+
+OTHER = "__x__"
+if True:
+    # MessengerCaptcha + a person's chat (human_chat) + reply_only
+    class HumanChat(Messenger):
+        name = "humanchat"
+        human_chat = True
+
+        def __init__(self):
+            self.inbox, self.n, self.sent = [], 0, 0
+
+        def say(self, text, reply_to=None):
+            self.n += 1
+            self.inbox.append((self.n, text, reply_to))
+
+        def send_text(self, text):
+            pass
+
+        def send_image(self, path, caption):
+            self.sent += 1
+            return 2000 + self.sent
+
+        def baseline(self):
+            return max((i for i, _, _ in self.inbox), default=0)
+
+        def newer_text(self, baseline, reply_to=None):
+            for i, t, r in reversed(self.inbox):
+                if i > baseline and (reply_to is None or r == reply_to):
+                    return t
+            return None
+
+    class BotChat(HumanChat):
+        human_chat = False          # e.g. an HTTP service: never treated as a person typing "send another"
+
+    sh = Path(tempfile.mkdtemp())
+    hc = HumanChat()
+    cap_h = MessengerCaptcha(hc, sh, every=0.1, caption="c", reply_only=True)
+    check("person's chat + reply_only enables skip; reply_only off does not",
+          cap_h.allow_skip is True and MessengerCaptcha(hc, sh, caption="c", reply_only=False).allow_skip is False)
+    threading.Timer(0.3, lambda: hc.say("نمیشه بخونم", reply_to=2001)).start()
+    check("a non-numeric REPLY to the captcha message -> UNREADABLE", CaptchaService([cap_h]).solve("h1", b"x", "", 4) == UNREADABLE)
+    threading.Timer(0.3, lambda: hc.say("سلام به همه")).start()           # chatter, not a reply
+    check("chatter that is not a reply is ignored", CaptchaService([cap_h]).solve("h2", b"x", "", 1.2) is None)
+    threading.Timer(0.3, lambda: hc.say("۱۲۳۴۵", reply_to=2003)).start()
+    check("a numeric reply is still the answer", CaptchaService([cap_h]).solve("h3", b"x", "", 4) == "12345")
+    bc = BotChat()
+    cap_b = MessengerCaptcha(bc, sh, every=0.1, caption="c", reply_only=True)
+    threading.Timer(0.3, lambda: bc.say("no text detected", reply_to=2001)).start()
+    check("a messenger that is not a person's chat never turns a non-numeric reply into 'send another'",
+          cap_b.allow_skip is False and CaptchaService([cap_b]).solve("b1", b"x", "", 1.2) is None)
+
 print("OtpService")
 log = []
 svc = OtpService([FakeOtp("a", log), FakeOtp("b", log, sms="کد 987654", after=0.2)])

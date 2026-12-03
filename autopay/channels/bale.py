@@ -33,6 +33,7 @@ def _norm(t: str) -> str:
 
 class BaleMessenger(Messenger):
     name = "bale"
+    human_chat = True   # a person reads the captcha in the chat and replies
 
     def __init__(self, to: str, token: str = "", image_as: str = "file", api: str = API,
                  local_config: Path = LOCAL_CONFIG, timeout: float = 30.0):

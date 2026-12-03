@@ -22,6 +22,7 @@ class GatewaySelectors:
     pay: str
     captcha_input: Optional[str] = None
     captcha_img: Optional[str] = None
+    captcha_refresh: Optional[str] = None   # the page's "new captcha" control (used when a person cannot read the image)
     merchant: Optional[str] = None       # element showing the merchant (optional)
     require_text: Tuple[str, ...] = ()   # substrings that must appear on the bank page (payee check)
     error: Optional[str] = None
@@ -110,7 +111,7 @@ PROFILES = {
             url_re=r"^https://sadad\.shaparak\.ir/(VPG/)?Purchase", amount="#Amount",
             card=None, card_parts=("#CardNoPart1", "#CardNoPart2", "#CardNoPart3", "#CardNoPart4"),
             cvv2="#Cvv2", exp_month="#Month", exp_year="#Year",
-            captcha_input="#Captcha", captcha_img="#captcha",
+            captcha_input="#Captcha", captcha_img="#captcha", captcha_refresh="#referesh-img",
             otp_request="#getOTP", otp="#Pin", pay="#doPayment",
             ready="#CardNoPart1",
             # The real wrong-captcha / wrong-OTP markup has NOT been observed yet, so this is a broad

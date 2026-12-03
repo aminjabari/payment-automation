@@ -36,6 +36,9 @@ def extract_code(text, kind: str = "otp") -> Optional[str]:
     return m.group(1) if m else None
 
 
+UNREADABLE = "__captcha_unreadable__"   # CaptchaService.solve result: a person answered "I cannot read it" (no number)
+
+
 @dataclass
 class CaptchaRequest:
     pid: str
@@ -60,6 +63,8 @@ class _Channel:
 
 
 class CaptchaChannel(_Channel):
+    allow_skip = False   # True: a non-numeric answer from this channel means "send me another captcha" (see CaptchaService)
+
     def submit(self, req: CaptchaRequest) -> None:      # deliver the image; must not block
         raise NotImplementedError
 
@@ -99,9 +104,12 @@ class CaptchaService:
             deadline = time.time() + timeout
             while live and time.time() < deadline:
                 for c in live:
-                    code = extract_code(_safe(c.poll, req), "captcha")
+                    raw = _safe(c.poll, req)
+                    code = extract_code(raw, "captcha")
                     if code:
                         return code
+                    if raw and str(raw).strip() and getattr(c, "allow_skip", False):
+                        return UNREADABLE   # a person replied without a number: they could not read it, send another
                 time.sleep(self.interval)
             return None
         finally:

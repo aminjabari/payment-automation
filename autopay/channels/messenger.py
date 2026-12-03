@@ -22,6 +22,7 @@ from .base import CaptchaChannel, Notifier, OtpChannel
 
 class Messenger:
     name = "messenger"
+    human_chat = False   # True only for a chat where a person reads the image and types the reply (enables "non-numeric reply = send another")
 
     def send_text(self, text: str) -> None:
         raise NotImplementedError
@@ -61,6 +62,9 @@ class MessengerCaptcha(CaptchaChannel):
         self.m, self.shots_dir, self._t, self._base = messenger, Path(shots_dir), _Throttle(every), None
         self.caption = "" if caption in (None, False) else ("summary" if caption is True else str(caption))
         self.reply_only, self._ref = reply_only, None
+        # A reply with no number means "I cannot read it, send another". Only for a person's chat, and only when the answer
+        # must be a reply to the captcha message (otherwise ordinary chatter in the chat would look like that).
+        self.allow_skip = bool(getattr(messenger, "human_chat", False)) and reply_only
         self.name = messenger.name
 
     def submit(self, req) -> None:
